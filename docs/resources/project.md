@@ -40,6 +40,8 @@ resource "sonarcloud_project" "example_project" {
 
 Import is supported using the following syntax:
 
+The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
+
 ```shell
 # import a project using <project_key>
 terraform import "sonarcloud_project.example_project" "example_project"

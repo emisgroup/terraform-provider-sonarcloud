@@ -33,5 +33,3 @@ Read-Only:
 - `name` (String) The name the webhook.
 - `secret` (String, Sensitive) The secret of the webhook. Used as the key to generate the HMAC hex (lowercase) digest value in the 'X-Sonar-Webhook-HMAC-SHA256' header.
 - `url` (String) The url of the webhook.
-
-
