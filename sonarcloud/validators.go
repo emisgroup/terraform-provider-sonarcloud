@@ -3,8 +3,8 @@ package sonarcloud
 import (
 	"context"
 	"fmt"
-	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
-	"github.com/hashicorp/terraform-plugin-framework/types"
+
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 )
 
 // Copied from https://www.terraform.io/plugin/framework/validation
@@ -13,8 +13,10 @@ type stringLengthBetweenValidator struct {
 	Max int
 }
 
-func stringLengthBetween(min int, max int) *stringLengthBetweenValidator {
-	return &stringLengthBetweenValidator{Min: min, Max: max}
+var _ validator.String = stringLengthBetweenValidator{}
+
+func stringLengthBetween(min int, max int) stringLengthBetweenValidator {
+	return stringLengthBetweenValidator{Min: min, Max: max}
 }
 
 func (v stringLengthBetweenValidator) Description(ctx context.Context) string {
@@ -25,24 +27,17 @@ func (v stringLengthBetweenValidator) MarkdownDescription(ctx context.Context) s
 	return fmt.Sprintf("string length must be between `%d` and `%d`", v.Min, v.Max)
 }
 
-// Validate checks if the length of the string attribute is between Min and Max
-func (v stringLengthBetweenValidator) Validate(ctx context.Context, req tfsdk.ValidateAttributeRequest, resp *tfsdk.ValidateAttributeResponse) {
-	var str types.String
-	diags := tfsdk.ValueAs(ctx, req.AttributeConfig, &str)
-	resp.Diagnostics.Append(diags...)
-	if diags.HasError() {
+// ValidateString checks if the length of the string attribute is between Min and Max
+func (v stringLengthBetweenValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsUnknown() || req.ConfigValue.IsNull() {
 		return
 	}
 
-	if str.Unknown || str.Null {
-		return
-	}
-
-	strLen := len(str.Value)
+	strLen := len(req.ConfigValue.ValueString())
 
 	if strLen < v.Min || strLen > v.Max {
 		resp.Diagnostics.AddAttributeError(
-			req.AttributePath,
+			req.Path,
 			"Invalid String Length",
 			fmt.Sprintf("String length must be between %d and %d, got: %d.", v.Min, v.Max, strLen),
 		)
@@ -55,8 +50,10 @@ type allowedOptionsValidator struct {
 	Options []string
 }
 
-func allowedOptions(options ...string) *allowedOptionsValidator {
-	return &allowedOptionsValidator{Options: options}
+var _ validator.String = allowedOptionsValidator{}
+
+func allowedOptions(options ...string) allowedOptionsValidator {
+	return allowedOptionsValidator{Options: options}
 }
 
 func (v allowedOptionsValidator) Description(_ context.Context) string {
@@ -67,21 +64,15 @@ func (v allowedOptionsValidator) MarkdownDescription(_ context.Context) string {
 	return fmt.Sprintf("option must be one of `%v`", v.Options)
 }
 
-func (v allowedOptionsValidator) Validate(ctx context.Context, req tfsdk.ValidateAttributeRequest, resp *tfsdk.ValidateAttributeResponse) {
-	var str types.String
-	diags := tfsdk.ValueAs(ctx, req.AttributeConfig, &str)
-	resp.Diagnostics.Append(diags...)
-	if diags.HasError() {
+func (v allowedOptionsValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsUnknown() || req.ConfigValue.IsNull() {
 		return
 	}
 
-	if str.Unknown || str.Null {
-		return
-	}
-
+	value := req.ConfigValue.ValueString()
 	valid := false
 	for _, option := range v.Options {
-		if option == str.Value {
+		if option == value {
 			valid = true
 			break
 		}
@@ -89,9 +80,9 @@ func (v allowedOptionsValidator) Validate(ctx context.Context, req tfsdk.Validat
 
 	if !valid {
 		resp.Diagnostics.AddAttributeError(
-			req.AttributePath,
+			req.Path,
 			"Invalid String Value",
-			fmt.Sprintf("String must be one of %v, got: %s.", v.Options, str.Value),
+			fmt.Sprintf("String must be one of %v, got: %s.", v.Options, value),
 		)
 
 		return
@@ -102,8 +93,10 @@ type allowedSetOptionsValidator struct {
 	Options []string
 }
 
-func allowedSetOptions(options ...string) *allowedSetOptionsValidator {
-	return &allowedSetOptionsValidator{Options: options}
+var _ validator.Set = allowedSetOptionsValidator{}
+
+func allowedSetOptions(options ...string) allowedSetOptionsValidator {
+	return allowedSetOptionsValidator{Options: options}
 }
 
 func (v allowedSetOptionsValidator) Description(_ context.Context) string {
@@ -114,20 +107,13 @@ func (v allowedSetOptionsValidator) MarkdownDescription(_ context.Context) strin
 	return fmt.Sprintf("value in set must be one of `%v`", v.Options)
 }
 
-func (v allowedSetOptionsValidator) Validate(ctx context.Context, req tfsdk.ValidateAttributeRequest, resp *tfsdk.ValidateAttributeResponse) {
-	var set types.Set
-	diags := tfsdk.ValueAs(ctx, req.AttributeConfig, &set)
-	resp.Diagnostics.Append(diags...)
-	if diags.HasError() {
-		return
-	}
-
-	if set.Unknown || set.Null {
+func (v allowedSetOptionsValidator) ValidateSet(ctx context.Context, req validator.SetRequest, resp *validator.SetResponse) {
+	if req.ConfigValue.IsUnknown() || req.ConfigValue.IsNull() {
 		return
 	}
 
 	var values []string
-	diags = set.ElementsAs(ctx, &values, true)
+	diags := req.ConfigValue.ElementsAs(ctx, &values, true)
 	resp.Diagnostics.Append(diags...)
 	if diags.HasError() {
 		return
@@ -141,7 +127,7 @@ func (v allowedSetOptionsValidator) Validate(ctx context.Context, req tfsdk.Vali
 	for _, val := range values {
 		if _, ok := options[val]; !ok {
 			resp.Diagnostics.AddAttributeError(
-				req.AttributePath,
+				req.Path,
 				"Invalid String Element in Set",
 				fmt.Sprintf("Element must be one of %v, got: %s.", v.Options, val),
 			)

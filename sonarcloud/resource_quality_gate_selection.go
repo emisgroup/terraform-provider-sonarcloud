@@ -4,52 +4,64 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+
 	"github.com/hashicorp/terraform-plugin-framework/attr"
-	"github.com/hashicorp/terraform-plugin-framework/diag"
-	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/reinoudk/go-sonarcloud/sonarcloud/qualitygates"
 )
 
-type resourceQualityGateSelectionType struct{}
+var (
+	_ resource.Resource              = &resourceQualityGateSelection{}
+	_ resource.ResourceWithConfigure = &resourceQualityGateSelection{}
+)
 
-func (r resourceQualityGateSelectionType) GetSchema(_ context.Context) (tfsdk.Schema, diag.Diagnostics) {
-	return tfsdk.Schema{
+func NewQualityGateSelectionResource() resource.Resource {
+	return &resourceQualityGateSelection{}
+}
+
+type resourceQualityGateSelection struct {
+	p sonarcloudProvider
+}
+
+func (r *resourceQualityGateSelection) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_quality_gate_selection"
+}
+
+func (r *resourceQualityGateSelection) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	resp.Schema = schema.Schema{
 		Description: "This resource selects a quality gate for one or more projects",
-		Attributes: map[string]tfsdk.Attribute{
-			"id": {
-				Type:        types.StringType,
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
 				Description: "The implicit ID of the resource",
 				Computed:    true,
 			},
-			"gate_id": {
-				Type:        types.StringType,
+			"gate_id": schema.StringAttribute{
 				Description: "The ID of the quality gate that is selected for the project(s).",
 				Required:    true,
-				PlanModifiers: tfsdk.AttributePlanModifiers{
-					tfsdk.RequiresReplace(),
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.RequiresReplace(),
 				},
 			},
-			"project_keys": {
-				Type:        types.SetType{ElemType: types.StringType},
+			"project_keys": schema.SetAttribute{
+				ElementType: types.StringType,
 				Description: "The Keys of the projects which have been selected on the referenced quality gate",
 				Required:    true,
 			},
 		},
-	}, nil
+	}
 }
 
-func (r resourceQualityGateSelectionType) NewResource(_ context.Context, p tfsdk.Provider) (tfsdk.Resource, diag.Diagnostics) {
-	return resourceQualityGateSelection{
-		p: *(p.(*provider)),
-	}, nil
+func (r *resourceQualityGateSelection) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	if p := providerFromData(req.ProviderData, &resp.Diagnostics); p != nil {
+		r.p = *p
+	}
 }
 
-type resourceQualityGateSelection struct {
-	p provider
-}
-
-func (r resourceQualityGateSelection) Create(ctx context.Context, req tfsdk.CreateResourceRequest, resp *tfsdk.CreateResourceResponse) {
+func (r *resourceQualityGateSelection) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	if !r.p.configured {
 		resp.Diagnostics.AddError(
 			"Provider not configured",
@@ -67,11 +79,11 @@ func (r resourceQualityGateSelection) Create(ctx context.Context, req tfsdk.Crea
 		return
 	}
 
-	for _, s := range plan.ProjectKeys.Elems {
+	for _, s := range plan.ProjectKeys.Elements() {
 		// Fill in api action struct for Quality Gates
 		request := qualitygates.SelectRequest{
-			GateId:       plan.GateId.Value,
-			ProjectKey:   s.(types.String).Value,
+			GateId:       plan.GateId.ValueString(),
+			ProjectKey:   s.(types.String).ValueString(),
 			Organization: r.p.organization,
 		}
 		err := r.p.client.Qualitygates.Select(request)
@@ -86,7 +98,7 @@ func (r resourceQualityGateSelection) Create(ctx context.Context, req tfsdk.Crea
 
 	// Query for selection
 	searchRequest := qualitygates.SearchRequest{
-		GateId:       plan.GateId.Value,
+		GateId:       plan.GateId.ValueString(),
 		Organization: r.p.organization,
 	}
 
@@ -99,21 +111,21 @@ func (r resourceQualityGateSelection) Create(ctx context.Context, req tfsdk.Crea
 		return
 	}
 
-	if result, ok := findSelection(res, plan.ProjectKeys.Elems); ok {
-		result.GateId = types.String{Value: plan.GateId.Value}
-		result.ID = types.String{Value: plan.GateId.Value}
+	if result, ok := findSelection(res, plan.ProjectKeys.Elements()); ok {
+		result.GateId = types.StringValue(plan.GateId.ValueString())
+		result.ID = types.StringValue(plan.GateId.ValueString())
 		diags = resp.State.Set(ctx, result)
 		resp.Diagnostics.Append(diags...)
 	} else {
 		resp.Diagnostics.AddError(
 			"Could not find Quality Gate Selection",
-			fmt.Sprintf("The findSelection function was unable to find the project keys: %+v in the response: %+v", plan.ProjectKeys.Elems, res),
+			fmt.Sprintf("The findSelection function was unable to find the project keys: %+v in the response: %+v", plan.ProjectKeys.Elements(), res),
 		)
 		return
 	}
 }
 
-func (r resourceQualityGateSelection) Read(ctx context.Context, req tfsdk.ReadResourceRequest, resp *tfsdk.ReadResourceResponse) {
+func (r *resourceQualityGateSelection) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var state Selection
 	diags := req.State.Get(ctx, &state)
 	resp.Diagnostics.Append(diags...)
@@ -122,7 +134,7 @@ func (r resourceQualityGateSelection) Read(ctx context.Context, req tfsdk.ReadRe
 	}
 
 	searchRequest := qualitygates.SearchRequest{
-		GateId:       state.GateId.Value,
+		GateId:       state.GateId.ValueString(),
 		Organization: r.p.organization,
 	}
 	res, err := r.p.client.Qualitygates.Search(searchRequest)
@@ -133,9 +145,9 @@ func (r resourceQualityGateSelection) Read(ctx context.Context, req tfsdk.ReadRe
 		)
 		return
 	}
-	if result, ok := findSelection(res, state.ProjectKeys.Elems); ok {
-		result.GateId = types.String{Value: state.GateId.Value}
-		result.ID = types.String{Value: state.GateId.Value}
+	if result, ok := findSelection(res, state.ProjectKeys.Elements()); ok {
+		result.GateId = types.StringValue(state.GateId.ValueString())
+		result.ID = types.StringValue(state.GateId.ValueString())
 		diags = resp.State.Set(ctx, result)
 		resp.Diagnostics.Append(diags...)
 	} else {
@@ -143,7 +155,7 @@ func (r resourceQualityGateSelection) Read(ctx context.Context, req tfsdk.ReadRe
 	}
 }
 
-func (r resourceQualityGateSelection) Update(ctx context.Context, req tfsdk.UpdateResourceRequest, resp *tfsdk.UpdateResourceResponse) {
+func (r *resourceQualityGateSelection) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var state Selection
 	diags := req.State.Get(ctx, &state)
 	resp.Diagnostics.Append(diags...)
@@ -163,7 +175,7 @@ func (r resourceQualityGateSelection) Update(ctx context.Context, req tfsdk.Upda
 	for _, s := range rem {
 		deselectRequest := qualitygates.DeselectRequest{
 			Organization: r.p.organization,
-			ProjectKey:   s.(types.String).Value,
+			ProjectKey:   s.(types.String).ValueString(),
 		}
 		err := r.p.client.Qualitygates.Deselect(deselectRequest)
 		if err != nil {
@@ -176,9 +188,9 @@ func (r resourceQualityGateSelection) Update(ctx context.Context, req tfsdk.Upda
 	}
 	for _, s := range sel {
 		selectRequest := qualitygates.SelectRequest{
-			GateId:       state.GateId.Value,
+			GateId:       state.GateId.ValueString(),
 			Organization: r.p.organization,
-			ProjectKey:   s.(types.String).Value,
+			ProjectKey:   s.(types.String).ValueString(),
 		}
 		err := r.p.client.Qualitygates.Select(selectRequest)
 		if err != nil {
@@ -191,7 +203,7 @@ func (r resourceQualityGateSelection) Update(ctx context.Context, req tfsdk.Upda
 	}
 
 	request := qualitygates.SearchRequest{
-		GateId:       plan.GateId.Value,
+		GateId:       plan.GateId.ValueString(),
 		Organization: r.p.organization,
 	}
 	res, err := r.p.client.Qualitygates.Search(request)
@@ -202,21 +214,21 @@ func (r resourceQualityGateSelection) Update(ctx context.Context, req tfsdk.Upda
 		)
 		return
 	}
-	if result, ok := findSelection(res, plan.ProjectKeys.Elems); ok {
-		result.GateId = types.String{Value: state.GateId.Value}
-		result.ID = types.String{Value: state.GateId.Value}
+	if result, ok := findSelection(res, plan.ProjectKeys.Elements()); ok {
+		result.GateId = types.StringValue(state.GateId.ValueString())
+		result.ID = types.StringValue(state.GateId.ValueString())
 		diags = resp.State.Set(ctx, result)
 		resp.Diagnostics.Append(diags...)
 	} else {
 		resp.Diagnostics.AddError(
 			"Could not find Quality Gate Selection",
-			fmt.Sprintf("The findSelection function was unable to find the project keys: %+v in the response: %+v", plan.ProjectKeys.Elems, res),
+			fmt.Sprintf("The findSelection function was unable to find the project keys: %+v in the response: %+v", plan.ProjectKeys.Elements(), res),
 		)
 		return
 	}
 }
 
-func (r resourceQualityGateSelection) Delete(ctx context.Context, req tfsdk.DeleteResourceRequest, resp *tfsdk.DeleteResourceResponse) {
+func (r *resourceQualityGateSelection) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
 	var state Selection
 	diags := req.State.Get(ctx, &state)
 	resp.Diagnostics.Append(diags...)
@@ -224,10 +236,10 @@ func (r resourceQualityGateSelection) Delete(ctx context.Context, req tfsdk.Dele
 		return
 	}
 
-	for _, s := range state.ProjectKeys.Elems {
+	for _, s := range state.ProjectKeys.Elements() {
 		request := qualitygates.DeselectRequest{
 			Organization: r.p.organization,
-			ProjectKey:   s.(types.String).Value,
+			ProjectKey:   s.(types.String).ValueString(),
 		}
 		err := r.p.client.Qualitygates.Deselect(request)
 		if err != nil {
@@ -243,16 +255,16 @@ func (r resourceQualityGateSelection) Delete(ctx context.Context, req tfsdk.Dele
 }
 
 func diffSelection(state, plan Selection) (sel, rem []attr.Value) {
-	for _, old := range state.ProjectKeys.Elems {
+	for _, old := range state.ProjectKeys.Elements() {
 		// assume that old is a string
-		if !containSelection(plan.ProjectKeys.Elems, old.(types.String).Value) {
-			rem = append(rem, types.String{Value: old.(types.String).Value})
+		if !containSelection(plan.ProjectKeys.Elements(), old.(types.String).ValueString()) {
+			rem = append(rem, types.StringValue(old.(types.String).ValueString()))
 		}
 	}
-	for _, new := range plan.ProjectKeys.Elems {
+	for _, new := range plan.ProjectKeys.Elements() {
 		// assume that new is a string
-		if !containSelection(state.ProjectKeys.Elems, new.(types.String).Value) {
-			sel = append(sel, types.String{Value: new.(types.String).Value})
+		if !containSelection(state.ProjectKeys.Elements(), new.(types.String).ValueString()) {
+			sel = append(sel, types.StringValue(new.(types.String).ValueString()))
 		}
 	}
 
@@ -262,7 +274,7 @@ func diffSelection(state, plan Selection) (sel, rem []attr.Value) {
 // Check if a condition is contained in a condition list
 func containSelection(list []attr.Value, item string) bool {
 	for _, c := range list {
-		if c.Equal(types.String{Value: item}) {
+		if c.Equal(types.StringValue(item)) {
 			return true
 		}
 	}

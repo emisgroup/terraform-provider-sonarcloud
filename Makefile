@@ -4,19 +4,18 @@ NAMESPACE=platform
 NAME=sonarcloud
 VERSION?=0.1.0-local
 OS_ARCH?=linux_amd64
-BINARY_GLOB=./dist/terraform-provider-${NAME}_${OS_ARCH}/terraform*
+BINARY_GLOB=./dist/terraform-provider-${NAME}_${OS_ARCH}*/terraform*
 
 default: install
 
 build:
-	GORELEASER_CURRENT_TAG=$(VERSION) goreleaser build --snapshot --rm-dist
+	GORELEASER_CURRENT_TAG=$(VERSION) goreleaser build --snapshot --clean
 
 install: build
 	mkdir -p ~/.terraform.d/plugins/${HOSTNAME}/${NAMESPACE}/${NAME}/${VERSION}/${OS_ARCH}
 	mv $(BINARY_GLOB) ~/.terraform.d/plugins/${HOSTNAME}/${NAMESPACE}/${NAME}/${VERSION}/${OS_ARCH}
 
 test:
-	go test -i $(TEST) || exit 1
 	echo $(TEST) | xargs -t -n4 go test $(TESTARGS) -timeout=30s -parallel=4
 
 testacc:

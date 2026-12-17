@@ -3,58 +3,68 @@ package sonarcloud
 import (
 	"context"
 	"fmt"
-	"github.com/hashicorp/terraform-plugin-framework/diag"
-	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/reinoudk/go-sonarcloud/sonarcloud/user_groups"
 )
 
-type dataSourceUserGroupMembersType struct{}
+var (
+	_ datasource.DataSource              = &dataSourceUserGroupMembers{}
+	_ datasource.DataSourceWithConfigure = &dataSourceUserGroupMembers{}
+)
 
-func (d dataSourceUserGroupMembersType) GetSchema(_ context.Context) (tfsdk.Schema, diag.Diagnostics) {
-	return tfsdk.Schema{
-		Description: "This data source retrieves a list of users for the given group.",
-		Attributes: map[string]tfsdk.Attribute{
-			"id": {
-				Type:     types.StringType,
-				Computed: true,
-			},
-			"group": {
-				Type:        types.StringType,
-				Required:    true,
-				Description: "The name of the group.",
-			},
-			"users": {
-				Computed:    true,
-				Description: "The users of the group.",
-				Attributes: tfsdk.ListNestedAttributes(map[string]tfsdk.Attribute{
-					"login": {
-						Type:        types.StringType,
-						Computed:    true,
-						Description: "The login of this user",
-					},
-					"name": {
-						Type:        types.StringType,
-						Computed:    true,
-						Description: "The name of this user",
-					},
-				}),
-			},
-		},
-	}, nil
-}
-
-func (d dataSourceUserGroupMembersType) NewDataSource(_ context.Context, p tfsdk.Provider) (tfsdk.DataSource, diag.Diagnostics) {
-	return dataSourceUserGroupMembers{
-		p: *(p.(*provider)),
-	}, nil
+func NewUserGroupMembersDataSource() datasource.DataSource {
+	return &dataSourceUserGroupMembers{}
 }
 
 type dataSourceUserGroupMembers struct {
-	p provider
+	p sonarcloudProvider
 }
 
-func (d dataSourceUserGroupMembers) Read(ctx context.Context, req tfsdk.ReadDataSourceRequest, resp *tfsdk.ReadDataSourceResponse) {
+func (d *dataSourceUserGroupMembers) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_user_group_members"
+}
+
+func (d *dataSourceUserGroupMembers) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		Description: "This data source retrieves a list of users for the given group.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				Computed: true,
+			},
+			"group": schema.StringAttribute{
+				Required:    true,
+				Description: "The name of the group.",
+			},
+			"users": schema.ListNestedAttribute{
+				Computed:    true,
+				Description: "The users of the group.",
+				NestedObject: schema.NestedAttributeObject{
+					Attributes: map[string]schema.Attribute{
+						"login": schema.StringAttribute{
+							Computed:    true,
+							Description: "The login of this user",
+						},
+						"name": schema.StringAttribute{
+							Computed:    true,
+							Description: "The name of this user",
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+func (d *dataSourceUserGroupMembers) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+	if p := providerFromData(req.ProviderData, &resp.Diagnostics); p != nil {
+		d.p = *p
+	}
+}
+
+func (d *dataSourceUserGroupMembers) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var config Users
 	diags := req.Config.Get(ctx, &config)
 	resp.Diagnostics.Append(diags...)
@@ -64,7 +74,7 @@ func (d dataSourceUserGroupMembers) Read(ctx context.Context, req tfsdk.ReadData
 
 	// An empty search request retrieves all members
 	request := user_groups.UsersRequest{
-		Name: config.Group.Value,
+		Name: config.Group.ValueString(),
 	}
 
 	res, err := d.p.client.UserGroups.UsersAll(request)
@@ -80,8 +90,8 @@ func (d dataSourceUserGroupMembers) Read(ctx context.Context, req tfsdk.ReadData
 	allUsers := make([]User, len(res.Users))
 	for i, user := range res.Users {
 		allUsers[i] = User{
-			Login: types.String{Value: user.Login},
-			Name:  types.String{Value: user.Name},
+			Login: types.StringValue(user.Login),
+			Name:  types.StringValue(user.Name),
 		}
 	}
 	result.Users = allUsers
