@@ -15,7 +15,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/emisgroup/go-sonarcloud/sonarcloud/project_branches"
 	"github.com/emisgroup/go-sonarcloud/sonarcloud/projects"
-	"github.com/emisgroup/go-sonarcloud/sonarcloud/qualitygates"
 	"github.com/emisgroup/go-sonarcloud/sonarcloud/user_groups"
 	"github.com/emisgroup/go-sonarcloud/sonarcloud/user_tokens"
 )
@@ -127,58 +126,6 @@ func findProjectMainBranch(response *project_branches.ListResponse, name, projec
 		}
 	}
 	return result, ok
-}
-
-// findQualityGate returns the quality gate with the given name if it exists in a response
-func findQualityGate(response *qualitygates.ListResponse, name string) (QualityGate, bool) {
-	var result QualityGate
-	ok := false
-	for _, q := range response.Qualitygates {
-		if q.Name == name {
-			result = QualityGate{
-				ID:        types.StringValue(fmt.Sprintf("%d", int(q.Id))),
-				GateId:    types.Float64Value(q.Id),
-				Name:      types.StringValue(q.Name),
-				IsBuiltIn: types.BoolValue(q.IsBuiltIn),
-				IsDefault: types.BoolValue(q.IsDefault),
-			}
-			for _, c := range q.Conditions {
-				result.Conditions = append(result.Conditions, Condition{
-					Error:  types.StringValue(c.Error),
-					ID:     types.Float64Value(c.Id),
-					Metric: types.StringValue(c.Metric),
-					Op:     types.StringValue(c.Op),
-				})
-			}
-			ok = true
-			break
-		}
-	}
-	return result, ok
-}
-
-// findSelection returns a Selection{} struct with the given project keys if they exist in a response
-// this can be sped up using hashmaps, but I didn't feel like introducing a new dependency/taking code from somewhere.
-// Ex library: https://pkg.go.dev/github.com/juliangruber/go-intersect/v2
-func findSelection(response *qualitygates.SearchResponse, keys []attr.Value) (Selection, bool) {
-	projectKeys := make([]attr.Value, 0)
-	ok := true
-	for _, k := range keys {
-		ok = false
-		for _, s := range response.Results {
-			if k.Equal(types.StringValue(s.Key)) {
-				projectKeys = append(projectKeys, types.StringValue(strings.Trim(s.Key, "\"")))
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			break
-		}
-	}
-	return Selection{
-		ProjectKeys: types.SetValueMust(types.StringType, projectKeys),
-	}, ok
 }
 
 // terraformListString returns the list of items in terraform list notation

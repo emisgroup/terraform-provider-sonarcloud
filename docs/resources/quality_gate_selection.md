@@ -3,12 +3,12 @@
 page_title: "sonarcloud_quality_gate_selection Resource - terraform-provider-sonarcloud"
 subcategory: ""
 description: |-
-  This resource selects a quality gate for one or more projects
+  This resource selects a quality gate for one or more projects using the SonarCloud Web API v2 (/quality-gates/project-associations).
 ---
 
 # sonarcloud_quality_gate_selection (Resource)
 
-This resource selects a quality gate for one or more projects
+This resource selects a quality gate for one or more projects using the SonarCloud Web API v2 (`/quality-gates/project-associations`).
 
 ## Example Usage
 
@@ -30,7 +30,7 @@ resource "sonarcloud_quality_gate_selection" "example_quality_gate_selection" {
 
 ### Required
 
-- `gate_id` (String) The ID of the quality gate that is selected for the project(s).
+- `gate_id` (String) The ID of the quality gate that is selected for the project(s): the numeric `gate_id` of `sonarcloud_quality_gate`. The v2 quality gate ID is also accepted.
 - `project_keys` (Set of String) The Keys of the projects which have been selected on the referenced quality gate
 
 ### Read-Only
