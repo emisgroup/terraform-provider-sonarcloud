@@ -154,6 +154,7 @@ func (p *sonarcloudProvider) DataSources(_ context.Context) []func() datasource.
 	return []func() datasource.DataSource{
 		NewProjectsDataSource,
 		NewProjectLinksDataSource,
+		NewProjectBranchDataSource,
 		NewUserGroupDataSource,
 		NewUserGroupsDataSource,
 		NewUserGroupMembersDataSource,
