@@ -2,11 +2,11 @@ package sonarcloud
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 
 	"github.com/emisgroup/go-sonarcloud/sonarcloud/autoscan"
-	"github.com/emisgroup/go-sonarcloud/sonarcloud/components"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -44,7 +44,7 @@ func (r *resourceProjectAutomaticAnalysis) Schema(_ context.Context, _ resource.
 	resp.Schema = schema.Schema{
 		Description: "This resource manages Automatic Analysis (autoscan) for a project. " +
 			"Automatic Analysis is only available for projects imported from, or bound to, a GitHub repository. " +
-			"SonarCloud has no API to read the current state, so drift made outside Terraform is not detected. " +
+			"The state is read from an endpoint that is not part of the documented Web API. " +
 			"Destroying the resource disables Automatic Analysis.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -107,7 +107,6 @@ func (r *resourceProjectAutomaticAnalysis) Create(ctx context.Context, req resou
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
-// Read only checks that the project still exists, because SonarCloud has no API to read the Automatic Analysis state.
 func (r *resourceProjectAutomaticAnalysis) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var state ProjectAutomaticAnalysis
 	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
@@ -115,20 +114,20 @@ func (r *resourceProjectAutomaticAnalysis) Read(ctx context.Context, req resourc
 		return
 	}
 
-	if _, err := r.p.client.Components.Show(components.ShowRequest{Component: state.ProjectKey.ValueString()}); err != nil {
-		if isAPINotFound(err) {
-			resp.State.RemoveResource(ctx)
-			return
-		}
+	nav, err := r.p.v1Internal.Navigation(state.ProjectKey.ValueString())
+	if errors.Is(err, errV1NotFound) {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	if err != nil {
 		resp.Diagnostics.AddError(
 			"Could not read the project",
-			fmt.Sprintf("The Show request returned an error: %+v", err),
+			fmt.Sprintf("The navigation request returned an error: %+v", err),
 		)
 		return
 	}
-	if state.Enabled.IsNull() {
-		state.Enabled = types.BoolValue(true)
-	}
+	state.ID = state.ProjectKey
+	state.Enabled = types.BoolValue(nav.AutoscanEnabled)
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
 

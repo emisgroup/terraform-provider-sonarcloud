@@ -176,3 +176,34 @@ func (v tagsValidator) ValidateSet(ctx context.Context, req validator.SetRequest
 		}
 	}
 }
+
+var githubRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$`)
+
+type githubRepositoryValidator struct{}
+
+var _ validator.String = githubRepositoryValidator{}
+
+func validGithubRepository() githubRepositoryValidator {
+	return githubRepositoryValidator{}
+}
+
+func (v githubRepositoryValidator) Description(_ context.Context) string {
+	return "must be a GitHub repository in the form owner/name"
+}
+
+func (v githubRepositoryValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v githubRepositoryValidator) ValidateString(ctx context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if !githubRepositoryPattern.MatchString(req.ConfigValue.ValueString()) {
+		resp.Diagnostics.AddAttributeError(
+			req.Path,
+			"Invalid GitHub repository",
+			fmt.Sprintf("%q %s.", req.ConfigValue.ValueString(), v.Description(ctx)),
+		)
+	}
+}

@@ -24,6 +24,7 @@ type sonarcloudProvider struct {
 	configured   bool
 	client       *sonarcloud.Client
 	v2           *v2Client
+	v1Internal   *v1InternalClient
 	organization string
 }
 
@@ -89,6 +90,7 @@ func (p *sonarcloudProvider) Configure(ctx context.Context, req provider.Configu
 	c := sonarcloud.NewClient(organization, token, nil)
 	p.client = c
 	p.v2 = newV2Client(organization, token)
+	p.v1Internal = newV1InternalClient(organization, token)
 	p.organization = organization
 	p.configured = true
 
