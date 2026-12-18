@@ -3,12 +3,12 @@
 page_title: "sonarcloud_project_automatic_analysis Resource - terraform-provider-sonarcloud"
 subcategory: ""
 description: |-
-  This resource manages Automatic Analysis (autoscan) for a project. Automatic Analysis is only available for projects imported from, or bound to, a GitHub repository. SonarCloud has no API to read the current state, so drift made outside Terraform is not detected. Destroying the resource disables Automatic Analysis.
+  This resource manages Automatic Analysis (autoscan) for a project. Automatic Analysis is only available for projects imported from, or bound to, a GitHub repository. The state is read from an endpoint that is not part of the documented Web API. Destroying the resource disables Automatic Analysis.
 ---
 
 # sonarcloud_project_automatic_analysis (Resource)
 
-This resource manages Automatic Analysis (autoscan) for a project. Automatic Analysis is only available for projects imported from, or bound to, a GitHub repository. SonarCloud has no API to read the current state, so drift made outside Terraform is not detected. Destroying the resource disables Automatic Analysis.
+This resource manages Automatic Analysis (autoscan) for a project. Automatic Analysis is only available for projects imported from, or bound to, a GitHub repository. The state is read from an endpoint that is not part of the documented Web API. Destroying the resource disables Automatic Analysis.
 
 ## Example Usage
 
