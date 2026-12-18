@@ -7,7 +7,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	pl "github.com/reinoudk/go-sonarcloud/sonarcloud/project_links"
+	pl "github.com/emisgroup/go-sonarcloud/sonarcloud/project_links"
 )
 
 var (

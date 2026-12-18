@@ -10,7 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/user_tokens"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/user_tokens"
 )
 
 var (

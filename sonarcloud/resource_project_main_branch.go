@@ -14,7 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/project_branches"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/project_branches"
 )
 
 var (

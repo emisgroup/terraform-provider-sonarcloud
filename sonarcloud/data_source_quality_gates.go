@@ -10,7 +10,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/qualitygates"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/qualitygates"
 )
 
 var (

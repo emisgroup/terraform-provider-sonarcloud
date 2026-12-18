@@ -3,8 +3,10 @@ package sonarcloud
 import (
 	"context"
 	"fmt"
+	"regexp"
 
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
 // Copied from https://www.terraform.io/plugin/framework/validation
@@ -133,6 +135,44 @@ func (v allowedSetOptionsValidator) ValidateSet(ctx context.Context, req validat
 			)
 
 			return
+		}
+	}
+}
+
+// tagPattern is the format SonarCloud accepts for project and rule tags. Other values are lowercased or rejected by the API, which would cause a perpetual diff.
+var tagPattern = regexp.MustCompile(`^[a-z0-9+#.-]+$`)
+
+type tagsValidator struct{}
+
+var _ validator.Set = tagsValidator{}
+
+func validTags() tagsValidator {
+	return tagsValidator{}
+}
+
+func (v tagsValidator) Description(_ context.Context) string {
+	return fmt.Sprintf("each tag must match %s", tagPattern)
+}
+
+func (v tagsValidator) MarkdownDescription(ctx context.Context) string {
+	return v.Description(ctx)
+}
+
+func (v tagsValidator) ValidateSet(ctx context.Context, req validator.SetRequest, resp *validator.SetResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	for _, e := range req.ConfigValue.Elements() {
+		tag, ok := e.(types.String)
+		if !ok || tag.IsNull() || tag.IsUnknown() {
+			continue
+		}
+		if !tagPattern.MatchString(tag.ValueString()) {
+			resp.Diagnostics.AddAttributeError(
+				req.Path,
+				"Invalid tag",
+				fmt.Sprintf("Tag %q is invalid: %s.", tag.ValueString(), v.Description(ctx)),
+			)
 		}
 	}
 }
