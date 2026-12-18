@@ -2,7 +2,6 @@ package sonarcloud
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/emisgroup/go-sonarcloud/sonarcloud/qualitygates"
 )
 
 var (
@@ -110,37 +108,31 @@ func (d *dataSourceQualityGates) Configure(_ context.Context, req datasource.Con
 func (d *dataSourceQualityGates) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var diags diag.Diagnostics
 
-	request := qualitygates.ListRequest{}
-
-	response, err := d.p.client.Qualitygates.List(request)
+	gates, err := d.p.v2.listQualityGates()
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Could not read the Quality Gate",
-			fmt.Sprintf("The List request returned an error: %+v", err),
-		)
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gates", err)
+		return
+	}
+	idx, err := loadMetricIndex(d.p.client)
+	if err != nil {
+		resp.Diagnostics.AddError("Could not read metrics", err.Error())
+		return
+	}
+	defaultID, err := d.p.v2.defaultQualityGateID()
+	if err != nil {
+		addV2Error(&resp.Diagnostics, "Could not read the default Quality Gate", err)
 		return
 	}
 
 	result := QualityGates{}
 	var allQualityGates []QualityGate
-	for _, qualityGate := range response.Qualitygates {
-		var allConditions []Condition
-		for _, condition := range qualityGate.Conditions {
-			allConditions = append(allConditions, Condition{
-				Error:  types.StringValue(condition.Error),
-				ID:     types.Float64Value(condition.Id),
-				Metric: types.StringValue(condition.Metric),
-				Op:     types.StringValue(condition.Op),
-			})
+	for _, gate := range gates {
+		conditions, err := d.p.v2.qualityGateConditions(gate.ID)
+		if err != nil {
+			addV2Error(&resp.Diagnostics, "Could not read the Quality Gate conditions", err)
+			return
 		}
-		allQualityGates = append(allQualityGates, QualityGate{
-			ID:         types.StringValue(fmt.Sprintf("%d", int(qualityGate.Id))),
-			GateId:     types.Float64Value(qualityGate.Id),
-			IsBuiltIn:  types.BoolValue(qualityGate.IsBuiltIn),
-			IsDefault:  types.BoolValue(qualityGate.IsDefault),
-			Name:       types.StringValue(qualityGate.Name),
-			Conditions: allConditions,
-		})
+		allQualityGates = append(allQualityGates, qualityGateModel(gate, conditions, defaultID, idx, nil))
 	}
 	result.QualityGates = allQualityGates
 	result.ID = types.StringValue(d.p.organization)

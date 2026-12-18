@@ -2,7 +2,11 @@ package sonarcloud
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -12,9 +16,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-
-	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/emisgroup/go-sonarcloud/sonarcloud/qualitygates"
 )
 
 var (
@@ -37,7 +38,7 @@ func (r *resourceQualityGate) Metadata(_ context.Context, req resource.MetadataR
 
 func (r *resourceQualityGate) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "This resource manages a Quality Gate",
+		Description: "This resource manages a Quality Gate using the SonarCloud Web API v2 (`/quality-gates`).",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Description: "Implicit Terraform ID",
@@ -119,380 +120,258 @@ func (r *resourceQualityGate) Configure(_ context.Context, req resource.Configur
 }
 
 func (r *resourceQualityGate) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
-	if !r.p.configured {
-		resp.Diagnostics.AddError(
-			"Provider not configured",
-			"The provider hasn't been configured before apply, likely because it depends on an unkown value from another resource. "+
-				"This leads to weird stuff happening, so we'd prefer if you didn't do that. Thanks!",
-		)
+	if !checkConfigured(r.p, &resp.Diagnostics) {
 		return
 	}
 
-	// Retrieve values from plan
 	var plan QualityGate
-	diags := req.Plan.Get(ctx, &plan)
-	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// Fill in api action struct for Quality Gates
-	request := qualitygates.CreateRequest{
-		Name:         plan.Name.ValueString(),
-		Organization: r.p.organization,
-	}
-
-	res, err := r.p.client.Qualitygates.Create(request)
+	idx, err := loadMetricIndex(r.p.client)
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Could not create the Quality Gate",
-			fmt.Sprintf("The Quality Gate create request returned an error: %+v", err),
-		)
+		resp.Diagnostics.AddError("Could not read metrics", err.Error())
+		return
+	}
+	orgID, err := r.p.v2.OrganizationID()
+	if err != nil {
+		resp.Diagnostics.AddError("Could not resolve organization", err.Error())
 		return
 	}
 
-	var result = QualityGate{
-		ID:        types.StringValue(fmt.Sprintf("%d", int(res.Id))),
-		GateId:    types.Float64Value(res.Id),
-		Name:      types.StringValue(res.Name),
-		IsBuiltIn: types.BoolValue(false),
-		IsDefault: types.BoolValue(false),
+	var gate v2QualityGate
+	body := map[string]string{"name": plan.Name.ValueString(), "organizationId": orgID}
+	if err := r.p.v2.do(http.MethodPost, "/quality-gates/quality-gates", nil, body, &gate); err != nil {
+		addV2Error(&resp.Diagnostics, "Could not create the Quality Gate", err)
+		return
 	}
 
 	if plan.IsDefault.ValueBool() {
-		setDefualtRequest := qualitygates.SetAsDefaultRequest{
-			Id:           fmt.Sprintf("%d", int(result.GateId.ValueFloat64())),
-			Organization: r.p.organization,
-		}
-		err := r.p.client.Qualitygates.SetAsDefault(setDefualtRequest)
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Could not set Quality Gate as default",
-				fmt.Sprintf("The Quality Gate SetAsDefault request returned an error: %+v", err),
-			)
+		if err := r.p.v2.setDefaultQualityGate(gate.ID); err != nil {
+			addV2Error(&resp.Diagnostics, "Could not set Quality Gate as default", err)
 		}
 	}
 
-	conditionRequests := qualitygates.CreateConditionRequest{}
-	for _, conditionPlan := range plan.Conditions {
-		conditionRequests = qualitygates.CreateConditionRequest{
-			Error:        conditionPlan.Error.ValueString(),
-			GateId:       fmt.Sprintf("%d", int(result.GateId.ValueFloat64())),
-			Metric:       conditionPlan.Metric.ValueString(),
-			Op:           conditionPlan.Op.ValueString(),
-			Organization: r.p.organization,
+	for _, c := range plan.Conditions {
+		if err := r.createCondition(gate.ID, c, idx); err != nil {
+			addV2Error(&resp.Diagnostics, "Could not create a Condition", err)
+			break
 		}
-		res, err := r.p.client.Qualitygates.CreateCondition(conditionRequests)
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Could not create a Condition",
-				fmt.Sprintf("The Condition Create Request returned an error: %+v", err),
-			)
-			return
-		}
-		// didn't implement warning
-		result.Conditions = append(result.Conditions, Condition{
-			Error:  types.StringValue(res.Error),
-			ID:     types.Float64Value(res.Id),
-			Metric: types.StringValue(res.Metric),
-			Op:     types.StringValue(res.Op),
-		})
 	}
 
-	// Actions are not returned with create request, so we need to query for them
-	listRequest := qualitygates.ListRequest{
-		Organization: r.p.organization,
-	}
-
-	listRes, err := r.p.client.Qualitygates.List(listRequest)
+	result, err := readQualityGate(r.p.v2, gate, idx, conditionsByMetric(plan.Conditions))
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Could not read the Quality Gate",
-			fmt.Sprintf("The List request returned an error: %+v", err),
-		)
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gate", err)
 		return
 	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, result)...)
+}
 
-	if createdQualityGate, ok := findQualityGate(listRes, result.Name.ValueString()); ok {
-		result.IsBuiltIn = createdQualityGate.IsBuiltIn
-		result.IsDefault = createdQualityGate.IsDefault
+func (r *resourceQualityGate) createCondition(gateID string, c Condition, idx metricIndex) error {
+	body, err := idx.conditionRequest(c)
+	if err != nil {
+		return err
 	}
+	body.QualityGateID = gateID
+	return r.p.v2.do(http.MethodPost, "/quality-gates/conditions", nil, body, nil)
+}
 
-	diags = resp.State.Set(ctx, result)
-	resp.Diagnostics.Append(diags...)
+// findGate looks the gate up by its legacy ID, or by name when the ID is not known yet (after an import).
+func (r *resourceQualityGate) findGate(state QualityGate) (v2QualityGate, bool, error) {
+	gates, err := r.p.v2.listQualityGates()
+	if err != nil {
+		return v2QualityGate{}, false, err
+	}
+	if !state.GateId.IsNull() && !state.GateId.IsUnknown() {
+		g, ok := findQualityGateByRef(gates, strconv.FormatInt(int64(state.GateId.ValueFloat64()), 10))
+		return g, ok, nil
+	}
+	g, ok := findQualityGateByName(gates, state.Name.ValueString())
+	return g, ok, nil
 }
 
 func (r *resourceQualityGate) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
-	//Retrieve values from state
 	var state QualityGate
-	diags := req.State.Get(ctx, &state)
-	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// Fill in api action struct
-	request := qualitygates.ListRequest{
-		Organization: r.p.organization,
-	}
-
-	response, err := r.p.client.Qualitygates.List(request)
+	gate, ok, err := r.findGate(state)
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Could not read the Quality Gate(s)",
-			fmt.Sprintf("The List request returned an error: %+v", err),
-		)
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gate(s)", err)
 		return
 	}
-
-	// Check if the resource exists in the list of retrieved resources
-	if result, ok := findQualityGate(response, state.Name.ValueString()); ok {
-		diags = resp.State.Set(ctx, result)
-		resp.Diagnostics.Append(diags...)
-	} else {
+	if !ok {
 		resp.State.RemoveResource(ctx)
+		return
 	}
+	idx, err := loadMetricIndex(r.p.client)
+	if err != nil {
+		resp.Diagnostics.AddError("Could not read metrics", err.Error())
+		return
+	}
+	result, err := readQualityGate(r.p.v2, gate, idx, conditionsByMetric(state.Conditions))
+	if errors.Is(err, errV2NotFound) {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	if err != nil {
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gate", err)
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, result)...)
 }
 
-// Some good examples of update functions for SetNestedAttributes:
-// https://github.com/vercel/terraform-provider-vercel/blob/b38f0abb6774bf2b0314bc94808d497f2e7b9e50/vercel/resource_project.go
-// https://github.com/adnsio/terraform-provider-k0s/blob/c8db5204e70e15484973d5680fe14ed184e719ef/internal/provider/cluster_resource.go#L366
-// https://github.com/devopsarr/terraform-provider-sonarr/blob/078ba51ca03a7782af5fbaaf48f6ebd15284116c/internal/provider/quality_profile_resource.go (DOUBLE NESTED!!! :O)
-// Thanks to those who wrote the above resources, they really helped me (Arnav Bhutani @Bhutania) out :)
 func (r *resourceQualityGate) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	//retrieve values from state
-	var state QualityGate
-	diags := req.State.Get(ctx, &state)
-	resp.Diagnostics.Append(diags...)
+	var state, plan QualityGate
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// Retrieve values from plan
-	var plan QualityGate
-	diags = req.Plan.Get(ctx, &plan)
-	resp.Diagnostics.Append(diags...)
-	if resp.Diagnostics.HasError() {
+	gate, ok, err := r.findGate(state)
+	if err != nil {
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gate", err)
+		return
+	}
+	if !ok {
+		resp.Diagnostics.AddError("Quality Gate not found", fmt.Sprintf("The quality gate %s no longer exists.", state.ID.ValueString()))
 		return
 	}
 
-	if diffName(state, plan) {
-		request := qualitygates.RenameRequest{
-			Id:           fmt.Sprintf("%d", int(state.GateId.ValueFloat64())),
-			Name:         plan.Name.ValueString(),
-			Organization: r.p.organization,
+	if !state.Name.Equal(plan.Name) {
+		body := map[string]string{"name": plan.Name.ValueString()}
+		if err := r.p.v2.do(http.MethodPatch, "/quality-gates/quality-gates/"+url.PathEscape(gate.ID), nil, body, nil); err != nil {
+			addV2Error(&resp.Diagnostics, "Could not update Quality Gate Name.", err)
+			return
 		}
+		gate.Name = plan.Name.ValueString()
+	}
 
-		err := r.p.client.Qualitygates.Rename(request)
+	if !plan.IsDefault.IsUnknown() && !state.IsDefault.Equal(plan.IsDefault) {
+		if plan.IsDefault.ValueBool() {
+			err = r.p.v2.setDefaultQualityGate(gate.ID)
+		} else {
+			err = r.p.v2.resetDefaultQualityGate()
+		}
 		if err != nil {
-			resp.Diagnostics.AddError(
-				"Could not update Quality Gate Name.",
-				fmt.Sprintf("The Rename request returned an error: %+v", err),
-			)
+			addV2Error(&resp.Diagnostics, "Could not change the default Quality Gate", err)
 			return
 		}
 	}
 
-	if diffDefault(state, plan) {
-		if plan.IsDefault.Equal(types.BoolValue(true)) {
-			request := qualitygates.SetAsDefaultRequest{
-				Id:           fmt.Sprintf("%d", int(state.GateId.ValueFloat64())),
-				Organization: r.p.organization,
-			}
-			err := r.p.client.Qualitygates.SetAsDefault(request)
-			if err != nil {
-				resp.Diagnostics.AddError(
-					"Could not set Quality Gate as Default.",
-					fmt.Sprintf("The SetAsDefault request returned an error %+v", err),
-				)
-				return
-			}
-		}
-		// Hard coded default present in all repositories (Sonar way)
-		// This assumes that the Sonar way default quality gate will
-		// never change its ID and remain the default forever.
-		if plan.IsDefault.Equal(types.BoolValue(false)) {
-			request := qualitygates.SetAsDefaultRequest{
-				Id:           "9",
-				Organization: r.p.organization,
-			}
-			err := r.p.client.Qualitygates.SetAsDefault(request)
-			if err != nil {
-				resp.Diagnostics.AddError(
-					"Could not set `Sonar Way` quality gate to default",
-					fmt.Sprintf("The SetAsDefault request returned an error %+v", err),
-				)
-			}
-		}
-	}
-
-	toCreate, toUpdate, toRemove := diffConditions(state.Conditions, plan.Conditions)
-
-	if len(toUpdate) > 0 {
-		for _, c := range toUpdate {
-			request := qualitygates.UpdateConditionRequest{
-				Error:        c.Error.ValueString(),
-				Id:           fmt.Sprintf("%d", int(c.ID.ValueFloat64())),
-				Metric:       c.Metric.ValueString(),
-				Op:           c.Op.ValueString(),
-				Organization: r.p.organization,
-			}
-
-			err := r.p.client.Qualitygates.UpdateCondition(request)
-			if err != nil {
-				resp.Diagnostics.AddError(
-					"Could not update QualityGate condition",
-					fmt.Sprintf("The UpdateCondition request returned an error %+v", err),
-				)
-				return
-			}
-		}
-	}
-	if len(toCreate) > 0 {
-		for _, c := range toCreate {
-			request := qualitygates.CreateConditionRequest{
-				GateId:       fmt.Sprintf("%d", int(state.GateId.ValueFloat64())),
-				Error:        c.Error.ValueString(),
-				Metric:       c.Metric.ValueString(),
-				Op:           c.Op.ValueString(),
-				Organization: r.p.organization,
-			}
-			_, err := r.p.client.Qualitygates.CreateCondition(request)
-			if err != nil {
-				resp.Diagnostics.AddError(
-					"Could not create QualityGate condition",
-					fmt.Sprintf("The CreateCondition request returned an error %+v", err),
-				)
-				return
-			}
-		}
-	}
-	if len(toRemove) > 0 {
-		for _, c := range toRemove {
-			request := qualitygates.DeleteConditionRequest{
-				Id:           fmt.Sprintf("%d", int(c.ID.ValueFloat64())),
-				Organization: r.p.organization,
-			}
-			err := r.p.client.Qualitygates.DeleteCondition(request)
-			if err != nil {
-				resp.Diagnostics.AddError(
-					"Could not delete QualityGate condition",
-					fmt.Sprintf("The DeleteCondition request returned an error %+v", err),
-				)
-				return
-			}
-		}
-	}
-	// There aren't any return values for non-create operations.
-	listRequest := qualitygates.ListRequest{
-		Organization: r.p.organization,
-	}
-
-	response, err := r.p.client.Qualitygates.List(listRequest)
+	idx, err := loadMetricIndex(r.p.client)
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Could not read the Quality Gate",
-			fmt.Sprintf("The List request returned an error: %+v", err),
-		)
+		resp.Diagnostics.AddError("Could not read metrics", err.Error())
 		return
 	}
-
-	if result, ok := findQualityGate(response, plan.Name.ValueString()); ok {
-		diags = resp.State.Set(ctx, result)
-		resp.Diagnostics.Append(diags...)
+	current, err := r.p.v2.qualityGateConditions(gate.ID)
+	if err != nil {
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gate conditions", err)
+		return
 	}
+	toCreate, toUpdate, toDelete, err := diffConditionsV2(current, plan.Conditions, idx)
+	if err != nil {
+		resp.Diagnostics.AddError("Invalid Quality Gate condition", err.Error())
+		return
+	}
+	for _, c := range toDelete {
+		if err := r.p.v2.do(http.MethodDelete, "/quality-gates/conditions/"+url.PathEscape(c.ID), nil, nil, nil); err != nil && !errors.Is(err, errV2NotFound) {
+			addV2Error(&resp.Diagnostics, "Could not delete QualityGate condition", err)
+			return
+		}
+	}
+	for _, c := range toUpdate {
+		id := c.ID
+		c.ID = ""
+		if err := r.p.v2.do(http.MethodPatch, "/quality-gates/conditions/"+url.PathEscape(id), nil, c, nil); err != nil {
+			addV2Error(&resp.Diagnostics, "Could not update QualityGate condition", err)
+			return
+		}
+	}
+	for _, c := range toCreate {
+		c.QualityGateID = gate.ID
+		if err := r.p.v2.do(http.MethodPost, "/quality-gates/conditions", nil, c, nil); err != nil {
+			addV2Error(&resp.Diagnostics, "Could not create QualityGate condition", err)
+			return
+		}
+	}
+
+	result, err := readQualityGate(r.p.v2, gate, idx, conditionsByMetric(plan.Conditions))
+	if err != nil {
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gate", err)
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, result)...)
 }
 
 func (r *resourceQualityGate) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
-	// Retrieve values from state
 	var state QualityGate
-	diags := req.State.Get(ctx, &state)
-	resp.Diagnostics.Append(diags...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
-	// Hard coded default present in all repositories (Sonar way)
-	// This assumes that the Sonar way default quality gate will
-	// never change its ID and remain the default forever.
-	if state.IsDefault.Equal(types.BoolValue(true)) {
-		request := qualitygates.SetAsDefaultRequest{
-			Id:           "9",
-			Organization: r.p.organization,
-		}
-		err := r.p.client.Qualitygates.SetAsDefault(request)
-		if err != nil {
-			resp.Diagnostics.AddError(
-				"Could not reset Organization's default quality gate pre-delete",
-				fmt.Sprintf("The SetAsDefault request returned an error: %+v", err),
-			)
-		}
-	}
-
-	request := qualitygates.DestroyRequest{
-		Id:           fmt.Sprintf("%d", int(state.GateId.ValueFloat64())),
-		Organization: r.p.organization,
-	}
-
-	err := r.p.client.Qualitygates.Destroy(request)
+	gate, ok, err := r.findGate(state)
 	if err != nil {
-		resp.Diagnostics.AddError(
-			"Could not destroy the quality gate",
-			fmt.Sprintf("The Destroy request returned an error: %+v", err),
-		)
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gate", err)
 		return
 	}
-	resp.State.RemoveResource(ctx)
+	if !ok {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+
+	defaultID, err := r.p.v2.defaultQualityGateID()
+	if err != nil {
+		addV2Error(&resp.Diagnostics, "Could not read the default Quality Gate", err)
+		return
+	}
+	if defaultID == gate.ID {
+		if err := r.p.v2.resetDefaultQualityGate(); err != nil {
+			addV2Error(&resp.Diagnostics, "Could not reset Organization's default quality gate pre-delete", err)
+			return
+		}
+	}
+
+	v2Delete(ctx, r.p.v2, "/quality-gates/quality-gates/"+url.PathEscape(gate.ID), resp, "quality gate")
 }
 
 func (r *resourceQualityGate) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resource.ImportStatePassthroughID(ctx, path.Root("name"), req, resp)
 }
 
-// Check if quality Gate name is the same
-func diffName(old, new QualityGate) bool {
-	if old.Name.Equal(new.Name) {
-		return false
+// diffConditionsV2 returns the requests needed to turn the current conditions of a gate into the planned ones.
+// Conditions are matched by metric. Updated conditions carry the ID of the existing condition.
+func diffConditionsV2(current []v2QualityGateCondition, planned []Condition, idx metricIndex) (create, update, remove []v2QualityGateCondition, err error) {
+	existing := make(map[int64]v2QualityGateCondition, len(current))
+	for _, c := range current {
+		existing[c.LegacyMetricID] = c
 	}
-	return true
-}
-
-// Check if a Quality Gate has been set to default
-func diffDefault(old, new QualityGate) bool {
-	if old.IsDefault.Equal(new.IsDefault) {
-		return false
-	}
-	return true
-}
-
-// Check if Quality Gate Conditions are different
-func diffConditions(old, new []Condition) (create, update, remove []Condition) {
-	create = []Condition{}
-	remove = []Condition{}
-	update = []Condition{}
-
-	for _, c := range new {
-		if !containsCondition(old, c) {
-			create = append(create, c)
-		} else {
-			update = append(update, c)
+	wanted := make(map[int64]bool, len(planned))
+	for _, p := range planned {
+		want, err := idx.conditionRequest(p)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		wanted[want.LegacyMetricID] = true
+		have, ok := existing[want.LegacyMetricID]
+		switch {
+		case !ok:
+			create = append(create, want)
+		case have.Operator != want.Operator || have.Threshold != want.Threshold:
+			want.ID = have.ID
+			update = append(update, want)
 		}
 	}
-	for _, c := range old {
-		if !containsCondition(new, c) {
+	for _, c := range current {
+		if !wanted[c.LegacyMetricID] {
 			remove = append(remove, c)
 		}
 	}
-
-	return create, update, remove
-}
-
-// Check if a condition is contained in a condition list
-func containsCondition(list []Condition, item Condition) bool {
-	for _, c := range list {
-		if c.Metric.Equal(item.Metric) {
-			return true
-		}
-	}
-	return false
+	return create, update, remove, nil
 }

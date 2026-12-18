@@ -3,12 +3,12 @@
 page_title: "sonarcloud_quality_gate Resource - terraform-provider-sonarcloud"
 subcategory: ""
 description: |-
-  This resource manages a Quality Gate
+  This resource manages a Quality Gate using the SonarCloud Web API v2 (/quality-gates).
 ---
 
 # sonarcloud_quality_gate (Resource)
 
-This resource manages a Quality Gate
+This resource manages a Quality Gate using the SonarCloud Web API v2 (`/quality-gates`).
 
 ## Example Usage
 

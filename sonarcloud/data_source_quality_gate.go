@@ -2,14 +2,12 @@ package sonarcloud
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/emisgroup/go-sonarcloud/sonarcloud/qualitygates"
 )
 
 var (
@@ -101,17 +99,6 @@ func (d *dataSourceQualityGate) Read(ctx context.Context, req datasource.ReadReq
 		return
 	}
 
-	request := qualitygates.ListRequest{}
-
-	response, err := d.p.client.Qualitygates.List(request)
-	if err != nil {
-		resp.Diagnostics.AddError(
-			"Could not read the Quality Gate",
-			fmt.Sprintf("The List request returned an error: %+v", err),
-		)
-		return
-	}
-
 	// Initialise with known zero values (the framework v0 zero-value semantics) in case the gate is not found
 	result := QualityGate{
 		ID:        types.StringValue(""),
@@ -120,22 +107,22 @@ func (d *dataSourceQualityGate) Read(ctx context.Context, req datasource.ReadReq
 		IsBuiltIn: types.BoolValue(false),
 		IsDefault: types.BoolValue(false),
 	}
-	for _, qualityGate := range response.Qualitygates {
-		if qualityGate.Name == config.Name.ValueString() {
-			for _, condition := range qualityGate.Conditions {
-				result.Conditions = append(result.Conditions, Condition{
-					Error:  types.StringValue(condition.Error),
-					ID:     types.Float64Value(condition.Id),
-					Metric: types.StringValue(condition.Metric),
-					Op:     types.StringValue(condition.Op),
-				})
-			}
-			result.ID = types.StringValue(fmt.Sprintf("%d", int(qualityGate.Id)))
-			result.GateId = types.Float64Value(qualityGate.Id)
-			result.Name = types.StringValue(qualityGate.Name)
-			result.IsDefault = types.BoolValue(qualityGate.IsDefault)
-			result.IsBuiltIn = types.BoolValue(qualityGate.IsBuiltIn)
 
+	gates, err := d.p.v2.listQualityGates()
+	if err != nil {
+		addV2Error(&resp.Diagnostics, "Could not read the Quality Gate", err)
+		return
+	}
+	if gate, ok := findQualityGateByName(gates, config.Name.ValueString()); ok {
+		idx, err := loadMetricIndex(d.p.client)
+		if err != nil {
+			resp.Diagnostics.AddError("Could not read metrics", err.Error())
+			return
+		}
+		result, err = readQualityGate(d.p.v2, gate, idx, nil)
+		if err != nil {
+			addV2Error(&resp.Diagnostics, "Could not read the Quality Gate", err)
+			return
 		}
 	}
 
