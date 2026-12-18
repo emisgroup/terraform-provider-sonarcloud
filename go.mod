@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/cenkalti/backoff/v4 v4.3.0
-	github.com/emisgroup/go-sonarcloud v0.3.5-0.20261217235928-ec998a4fd040
+	github.com/emisgroup/go-sonarcloud v0.4.0
 	github.com/hashicorp/terraform-plugin-docs v0.25.0
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
 	github.com/hashicorp/terraform-plugin-go v0.31.0

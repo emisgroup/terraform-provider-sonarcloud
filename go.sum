@@ -47,8 +47,8 @@ github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/emirpasic/gods v1.18.1 h1:FXtiHYKDGKCW2KzwZKx0iC0PQmdlorYgdFG9jPXJ1Bc=
 github.com/emirpasic/gods v1.18.1/go.mod h1:8tpGGwCnJ5H4r6BWwaV6OrWmMoPhUl5jm/FMNAnJvWQ=
-github.com/emisgroup/go-sonarcloud v0.3.5-0.20261217235928-ec998a4fd040 h1:Yxjbr4EBzoh3Blp9WR2NEaVpSB825i4Balo5GCfdDEI=
-github.com/emisgroup/go-sonarcloud v0.3.5-0.20261217235928-ec998a4fd040/go.mod h1:WgtbxNs+TQ1JuWJatzQY+Hh6E0IkFF7k2sG/UMih/kE=
+github.com/emisgroup/go-sonarcloud v0.4.0 h1:gAZStaDvt9mSnyR9FkhFMWr12T3M+yxiC+eTogcukTs=
+github.com/emisgroup/go-sonarcloud v0.4.0/go.mod h1:WgtbxNs+TQ1JuWJatzQY+Hh6E0IkFF7k2sG/UMih/kE=
 github.com/envoyproxy/go-control-plane v0.9.1-0.20191026205805-5f8ba28d4473/go.mod h1:YTl/9mNaCwkRvm6d1a2C3ymFceY/DCBVvsKhRF0iEA4=
 github.com/envoyproxy/protoc-gen-validate v0.1.0/go.mod h1:iSmxcyjqTsJpI2R4NaDN7+kN2VEUnK/pcBlmesArF7c=
 github.com/fatih/color v1.13.0/go.mod h1:kLAiJbzzSOZDVNGyDpeOxJ47H46qBXwg5ILebYFFOfk=
