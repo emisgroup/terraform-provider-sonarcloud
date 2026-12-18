@@ -16,8 +16,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/permissions"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/permissions"
 )
 
 var (

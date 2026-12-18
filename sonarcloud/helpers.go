@@ -13,11 +13,11 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/project_branches"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/projects"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/qualitygates"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/user_groups"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud/user_tokens"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/project_branches"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/projects"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/qualitygates"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/user_groups"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud/user_tokens"
 )
 
 // changedAttrs returns a map where the keys are the names of all the attributes that were changed

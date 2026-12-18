@@ -11,7 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/reinoudk/go-sonarcloud/sonarcloud"
+	"github.com/emisgroup/go-sonarcloud/sonarcloud"
 )
 
 var _ provider.Provider = &sonarcloudProvider{}
@@ -23,6 +23,7 @@ func New() provider.Provider {
 type sonarcloudProvider struct {
 	configured   bool
 	client       *sonarcloud.Client
+	v2           *v2Client
 	organization string
 }
 
@@ -87,6 +88,7 @@ func (p *sonarcloudProvider) Configure(ctx context.Context, req provider.Configu
 
 	c := sonarcloud.NewClient(organization, token, nil)
 	p.client = c
+	p.v2 = newV2Client(organization, token)
 	p.organization = organization
 	p.configured = true
 
@@ -107,6 +109,21 @@ func (p *sonarcloudProvider) Resources(_ context.Context) []func() resource.Reso
 		NewUserPermissionsResource,
 		NewUserGroupPermissionsResource,
 		NewWebhookResource,
+		NewProjectAutomaticAnalysisResource,
+		NewProjectTagsResource,
+		NewQualityProfileResource,
+		NewQualityProfileDefaultResource,
+		NewQualityProfileProjectAssociationResource,
+		NewQualityProfileRuleResource,
+		NewRuleResource,
+		NewSettingResource,
+		NewPermissionTemplateResource,
+		NewPermissionTemplateDefaultResource,
+		NewPermissionTemplateGroupResource,
+		NewPermissionTemplateUserResource,
+		NewPermissionTemplateProjectCreatorResource,
+		NewIdpGroupMappingResource,
+		NewRoleResource,
 	}
 }
 
